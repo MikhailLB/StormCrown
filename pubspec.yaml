@@ -1,0 +1,44 @@
+name: stormcrowngame
+description: "Storm Crown — a memory arcade set on Mount Olympus."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+  webview_flutter: ^4.10.0
+  connectivity_plus: ^6.1.4
+  shared_preferences: ^2.5.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/Icon.png
+    - assets/Game_Name.webp
+    - assets/Vertical_Loading_Screen.webp
+    - assets/Horizontal_Loading_Screen.webp
+    - assets/Vertical_Notifications_Screen.webp
+    - assets/Horizontal_Notifications_Screen.webp
+    - assets/Vertical_Nowifi_Screen.webp
+    - assets/Horizontal_Nowifi_Screen.webp
+    - assets/active_run_asset.webp
+    - assets/inactive_run_asset.webp
+    - assets/platform_asset.webp
+    - assets/blue_crystal_asset.webp
+    - assets/divine_lightning_rune_asset.webp
+    - assets/golden_crown_asset.webp
+    - assets/bg1_asset.jpg
+    - assets/bg2_asset.jpg
+    - assets/bg3_asset.jpg

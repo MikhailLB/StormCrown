@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Android 12+ (API 31+) splash theme.
+
+      windowSplashScreenBackground fills the whole screen behind the icon,
+      windowSplashScreenAnimatedIcon draws the (adaptive-icon) logo on top.
+      Using @color/launch_bg for both the theme background and the
+      adaptive-icon background makes the splash logo feel seamless with
+      the surrounding splash colour and matches the launcher icon.
+    -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowSplashScreenBackground">@color/launch_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+    </style>
+
+    <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowBackground">?android:colorBackground</item>
+    </style>
+</resources>

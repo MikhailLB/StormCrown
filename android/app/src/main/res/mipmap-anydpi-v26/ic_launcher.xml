@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Hand-authored adaptive launcher icon.
+  Any mask (circle / squircle / teardrop) shows the shield in full because
+  the icon art lives ONLY in the foreground layer, inset 14% (safe area).
+  Do NOT let flutter_launcher_icons overwrite this file.
+
+  Inset tuning: 14% is the start. If the shield still gets clipped by an
+  aggressive mask, raise inset to 17-19%. If it looks too small, lower to
+  10-12%. Keep this file and drawable-anydpi-v26/ic_splash_logo.xml in sync
+  so the Android 12+ splash icon looks identical to the launcher icon.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/launch_bg" />
+    <foreground>
+        <inset
+            android:drawable="@drawable/ic_launcher_foreground"
+            android:inset="14%" />
+    </foreground>
+</adaptive-icon>

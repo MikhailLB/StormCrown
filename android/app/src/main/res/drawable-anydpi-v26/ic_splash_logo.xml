@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ splash icon.
+
+  MUST stay identical in shape to mipmap-anydpi-v26/ic_launcher.xml so the
+  splash reads as a seamless continuation of the launcher icon.
+
+  Splash gotcha: Android 12+ ONLY accepts AdaptiveIconDrawable for
+  windowSplashScreenAnimatedIcon. If you point it at a flat PNG the system
+  silently falls back to the launcher icon, and any 108dp safe zone breaks
+  (icon looks clipped). Keep this as <adaptive-icon>.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/launch_bg" />
+    <foreground>
+        <inset
+            android:drawable="@drawable/ic_launcher_foreground"
+            android:inset="14%" />
+    </foreground>
+</adaptive-icon>

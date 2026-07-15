@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Splash / adaptive-icon background.
+      Chosen as a dark tone derived from the average corner colour of
+      Icon.png (~#A29580, warm neutral). The corners are sampled top-left
+      #918174 and bottom-right #BDB8BC; scaled down (~x0.32) it yields the
+      value below. Adjust if the ring around the shield reads wrong.
+    -->
+    <color name="launch_bg">#1F1810</color>
+</resources>
