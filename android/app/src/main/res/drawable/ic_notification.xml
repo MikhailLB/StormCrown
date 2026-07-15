@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Notification tray icon. Android tints the whole canvas white on
+  push notifications, so we render a single-colour flame silhouette.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M13.5,0.67c0,0 -1.03,3.03 -3.29,5.36c-3.32,3.4 -6.61,5.85 -6.61,10.05c0,4.75 3.85,8.6 8.6,8.6c4.75,0 8.6,-3.85 8.6,-8.6c0,-3.35 -1.75,-6.2 -4.35,-8.3c0.7,1.6 0.75,3.6 -0.35,4.7c-1.05,1.05 -2.5,0.7 -3.35,-0.15c-0.9,-0.9 -0.9,-2.35 0.0,-3.25c0.85,-0.85 1.35,-2.05 1.35,-3.35c0.0,-1.7 -0.6,-3.3 -0.6,-3.3z"/>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11.71,19.94c-1.95,0 -3.53,-1.53 -3.53,-3.4c0.0,-1.75 1.12,-2.98 3.02,-3.36c1.9,-0.38 3.87,-1.31 4.97,-2.78c0.42,1.4 0.63,2.87 0.63,4.29c0.0,2.9 -2.29,5.25 -5.09,5.25z"/>
+</vector>

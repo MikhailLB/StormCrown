@@ -1,19 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/storm_lens.dart';
+import '../setup/public_pages.dart';
+import '../stages/scroll_stage.dart';
 import '../theme/app_theme.dart';
-import '../widgets/olympian_button.dart';
-import 'game_screen.dart';
-import 'webview_screen.dart';
+import '../ui/olympian_button.dart';
+import 'rune_arena.dart';
 
-class MenuScreen extends StatefulWidget {
-  const MenuScreen({super.key});
+class OlympusMenu extends StatefulWidget {
+  const OlympusMenu({super.key});
 
   @override
-  State<MenuScreen> createState() => _MenuScreenState();
+  State<OlympusMenu> createState() => _OlympusMenuState();
 }
 
-class _MenuScreenState extends State<MenuScreen> {
+class _OlympusMenuState extends State<OlympusMenu> {
   int _bestScore = 0;
   int _bestLevel = 0;
   int _bestChain = 0;
@@ -21,10 +23,11 @@ class _MenuScreenState extends State<MenuScreen> {
   @override
   void initState() {
     super.initState();
-    _loadStats();
+    StormLens.screen('menu');
+    _refreshBests();
   }
 
-  Future<void> _loadStats() async {
+  Future<void> _refreshBests() async {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     setState(() {
@@ -32,6 +35,25 @@ class _MenuScreenState extends State<MenuScreen> {
       _bestLevel = prefs.getInt('best_level') ?? 0;
       _bestChain = prefs.getInt('best_chain') ?? 0;
     });
+  }
+
+  Future<void> _openArena() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const RuneArena()),
+    );
+    _refreshBests();
+  }
+
+  void _openScroll(String title, String url, {bool invert = false}) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ScrollStage(
+          title: title,
+          url: url,
+          invertColors: invert,
+        ),
+      ),
+    );
   }
 
   @override
@@ -72,12 +94,7 @@ class _MenuScreenState extends State<MenuScreen> {
                   OlympianButton(
                     label: 'Play',
                     icon: Icons.play_arrow_rounded,
-                    onPressed: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const GameScreen()),
-                      );
-                      _loadStats();
-                    },
+                    onPressed: _openArena,
                   ),
                   const SizedBox(height: 12),
                   Row(
@@ -86,18 +103,11 @@ class _MenuScreenState extends State<MenuScreen> {
                         child: SecondaryOlympianButton(
                           label: 'Privacy',
                           icon: Icons.privacy_tip_outlined,
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const WebViewScreen(
-                                  title: 'Privacy Policy',
-                                  url:
-                                      'https://stormcrownn.com/privacy-policy.html',
-                                  forceBlackOnWhite: true,
-                                ),
-                              ),
-                            );
-                          },
+                          onPressed: () => _openScroll(
+                            'Privacy Policy',
+                            publicPrivacyUrl,
+                            invert: true,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -105,16 +115,10 @@ class _MenuScreenState extends State<MenuScreen> {
                         child: SecondaryOlympianButton(
                           label: 'Support',
                           icon: Icons.support_agent_rounded,
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const WebViewScreen(
-                                  title: 'Support',
-                                  url: 'https://stormcrownn.com/support.html',
-                                ),
-                              ),
-                            );
-                          },
+                          onPressed: () => _openScroll(
+                            'Support',
+                            publicSupportUrl,
+                          ),
                         ),
                       ),
                     ],
@@ -153,19 +157,19 @@ class _MenuScreenState extends State<MenuScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          _StatItem(
+          _StatCell(
             label: 'BEST',
             value: '$_bestScore',
             iconAsset: 'assets/golden_crown_asset.webp',
           ),
           _divider(),
-          _StatItem(
+          _StatCell(
             label: 'LEVEL',
             value: '$_bestLevel',
             iconAsset: 'assets/divine_lightning_rune_asset.webp',
           ),
           _divider(),
-          _StatItem(
+          _StatCell(
             label: 'CHAIN',
             value: '$_bestChain',
             iconAsset: 'assets/blue_crystal_asset.webp',
@@ -184,8 +188,8 @@ class _MenuScreenState extends State<MenuScreen> {
   }
 }
 
-class _StatItem extends StatelessWidget {
-  const _StatItem({
+class _StatCell extends StatelessWidget {
+  const _StatCell({
     required this.label,
     required this.value,
     required this.iconAsset,

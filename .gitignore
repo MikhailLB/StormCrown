@@ -49,3 +49,9 @@ app.*.map.json
 /android/app/*.jks
 /android/app/*.keystore
 
+# Firebase config — provided per-environment, keep out of version control
+/android/app/google-services.json
+
+# Obfuscation debug info — keep local so we can decode release stack traces
+/build/debug_info/
+

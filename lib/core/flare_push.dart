@@ -1,0 +1,242 @@
+// Push notification pipeline: FCM + local notification display.
+//
+// The push URL flow follows the gray-flow contract, but with an extra
+// sanitiser layer described in gray_part_pitfalls §12:
+//
+//   * Backends put deep-link URLs under several possible keys.  We
+//     walk a fixed alias list (`url`, `link`, `landing_page`,
+//     `deep_link_value`) instead of hard-coding a single key.
+//   * Anything that is not `http(s)://…` with an authority is silently
+//     dropped.  Common offenders: `deep_link_test`, `custom://foo`,
+//     bare `stormcrownn.com` without scheme.
+//   * Cold-tap URLs go into the vault (persist across process death).
+//   * Warm-tap URLs fire the fresh-link callback (never persisted; the
+//     next natural launch resumes normal routing).
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import 'device_agent.dart';
+import 'vault_store.dart';
+
+// ── URL hygiene helpers ─────────────────────────────────────────────
+
+/// Normalises a raw string into a real navigable URL, or null if the
+/// input isn't safe to feed into the WebView.  Rejects non-http(s)
+/// schemes and empty-authority URIs.
+Uri? sanitisePushUrl(String? raw) {
+  if (raw == null) return null;
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+  final parsed = Uri.tryParse(trimmed);
+  if (parsed == null) return null;
+  if (parsed.scheme != 'http' && parsed.scheme != 'https') return null;
+  if (!parsed.hasAuthority) return null;
+  return parsed;
+}
+
+const List<String> _linkAliases = <String>[
+  'url',
+  'link',
+  'landing_page',
+  'deep_link_value',
+];
+
+String? _pickLink(Map<String, dynamic> data) {
+  for (final key in _linkAliases) {
+    final v = data[key];
+    if (v is! String) continue;
+    final u = sanitisePushUrl(v);
+    if (u != null) return u.toString();
+  }
+  return null;
+}
+
+@pragma('vm:entry-point')
+Future<void> _backgroundIsolate(RemoteMessage message) async {
+  // Firebase requires a top-level handler; we intentionally do nothing
+  // here — the tap-through logic runs in onMessageOpenedApp /
+  // getInitialMessage once the app is warm again.
+}
+
+class FlarePush {
+  FlarePush(this._vault);
+
+  final VaultStore _vault;
+
+  static const _channelId = 'storm_channel_v1';
+  static const _channelName = 'Storm Crown Messages';
+
+  final FlutterLocalNotificationsPlugin _local =
+      FlutterLocalNotificationsPlugin();
+
+  FirebaseMessaging? _fcm;
+  String? _token;
+  bool _booted = false;
+
+  /// Called by PortalStage when the app is warm and it wants to react
+  /// to a push tap live (load the URL into its current WebView).
+  void Function(String url)? onFreshLink;
+
+  /// Called when FCM rotates the device token.  Used by HeraldStage to
+  /// re-POST the config request with the fresh token.
+  void Function(String newToken)? onTokenRotated;
+
+  String? get token => _token;
+
+  Future<void> ignite() async {
+    if (_booted) return;
+    try {
+      await Firebase.initializeApp();
+      _fcm = FirebaseMessaging.instance;
+      FirebaseMessaging.onBackgroundMessage(_backgroundIsolate);
+
+      await _bootLocalPlugin();
+
+      _token = await _fcm!.getToken();
+      _fcm!.onTokenRefresh.listen((next) {
+        _token = next;
+        onTokenRotated?.call(next);
+      });
+
+      FirebaseMessaging.onMessage.listen(_handleForeground);
+      FirebaseMessaging.onMessageOpenedApp.listen(_handleWarmResume);
+
+      final initial = await _fcm!.getInitialMessage();
+      if (initial != null) {
+        _handleColdStart(initial);
+      }
+
+      _booted = true;
+    } catch (e) {
+      // Firebase not configured yet — silently degrade so the arcade
+      // still works for users on organic installs.
+      if (kDebugMode) debugPrint('[FlarePush] init skipped: $e');
+    }
+  }
+
+  Future<void> _bootLocalPlugin() async {
+    const androidInit = AndroidInitializationSettings('@drawable/ic_notification');
+    const iosInit = DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    );
+
+    await _local.initialize(
+      const InitializationSettings(android: androidInit, iOS: iosInit),
+      onDidReceiveNotificationResponse: (response) {
+        if (response.payload == null) return;
+        try {
+          final data = jsonDecode(response.payload!) as Map<String, dynamic>;
+          final url = _pickLink(data);
+          if (url != null) onFreshLink?.call(url);
+        } catch (_) {}
+      },
+    );
+
+    if (Platform.isAndroid) {
+      final androidPlugin = _local
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>();
+      await androidPlugin?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _channelId,
+          _channelName,
+          description: 'Storm Crown push notifications',
+          importance: Importance.high,
+        ),
+      );
+    }
+  }
+
+  /// Prompts the OS-level permission dialog.  Returns true on grant.
+  /// Persists an "OS denied" flag so we don't re-render the promo
+  /// screen once the OS has permanently blocked us.
+  Future<bool> requestPermission() async {
+    if (_fcm == null) return false;
+    final settings = await _fcm!.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+      provisional: false,
+    );
+    final granted = settings.authorizationStatus ==
+            AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional;
+    await _vault.setPromptGranted(granted);
+    if (settings.authorizationStatus == AuthorizationStatus.denied) {
+      await _vault.markPromptOsDenied();
+    }
+    return granted;
+  }
+
+  Future<void> _handleForeground(RemoteMessage message) async {
+    final n = message.notification;
+    if (n == null) return;
+    if (!Platform.isAndroid) return;
+
+    AndroidNotificationDetails? details;
+    final imageUrl = n.android?.imageUrl;
+    if (imageUrl != null && imageUrl.isNotEmpty) {
+      final bytes = await _tryFetchImage(imageUrl);
+      if (bytes != null) {
+        details = AndroidNotificationDetails(
+          _channelId,
+          _channelName,
+          importance: Importance.high,
+          priority: Priority.high,
+          icon: '@drawable/ic_notification',
+          styleInformation: BigPictureStyleInformation(
+            ByteArrayAndroidBitmap(bytes),
+            largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+          ),
+        );
+      }
+    }
+    details ??= const AndroidNotificationDetails(
+      _channelId,
+      _channelName,
+      importance: Importance.high,
+      priority: Priority.high,
+      icon: '@drawable/ic_notification',
+    );
+
+    final payload =
+        message.data.isEmpty ? null : jsonEncode(message.data);
+
+    await _local.show(
+      n.hashCode,
+      n.title,
+      n.body,
+      NotificationDetails(android: details),
+      payload: payload,
+    );
+  }
+
+  void _handleWarmResume(RemoteMessage message) {
+    final url = _pickLink(Map<String, dynamic>.from(message.data));
+    if (url != null) onFreshLink?.call(url);
+  }
+
+  Future<void> _handleColdStart(RemoteMessage message) async {
+    final url = _pickLink(Map<String, dynamic>.from(message.data));
+    if (url != null) await _vault.stashFreshPushUrl(url);
+  }
+
+  Future<Uint8List?> _tryFetchImage(String url) async {
+    try {
+      final resp = await wire
+          .get(Uri.parse(url))
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 200) return resp.bodyBytes;
+    } catch (_) {}
+    return null;
+  }
+}

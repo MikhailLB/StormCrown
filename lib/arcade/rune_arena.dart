@@ -5,20 +5,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/storm_lens.dart';
 import '../theme/app_theme.dart';
-import '../widgets/olympian_button.dart';
-import '../widgets/rune_button.dart';
+import '../ui/olympian_button.dart';
+import '../ui/rune_button.dart';
 
 enum GamePhase { idle, showing, playerTurn, success, gameOver }
 
-class GameScreen extends StatefulWidget {
-  const GameScreen({super.key});
+class RuneArena extends StatefulWidget {
+  const RuneArena({super.key});
 
   @override
-  State<GameScreen> createState() => _GameScreenState();
+  State<RuneArena> createState() => _RuneArenaState();
 }
 
-class _GameScreenState extends State<GameScreen>
+class _RuneArenaState extends State<RuneArena>
     with TickerProviderStateMixin {
   final List<int> _sequence = [];
   int _playerStep = 0;
@@ -55,6 +56,8 @@ class _GameScreenState extends State<GameScreen>
   @override
   void initState() {
     super.initState();
+    StormLens.screen('game');
+    StormLens.tag('level', '$_level');
     _loadBests();
     _bgAsset =
         ['assets/bg1_asset.jpg', 'assets/bg2_asset.jpg', 'assets/bg3_asset.jpg']
@@ -161,6 +164,8 @@ class _GameScreenState extends State<GameScreen>
     _chain += _sequence.length;
     _level++;
     _phase = GamePhase.success;
+    StormLens.event('game_level_cleared');
+    StormLens.tag('level', '$_level');
     HapticFeedback.lightImpact();
     setState(() {});
     Timer(const Duration(milliseconds: 650), () {
@@ -171,6 +176,9 @@ class _GameScreenState extends State<GameScreen>
 
   Future<void> _onFailure() async {
     _phase = GamePhase.gameOver;
+    StormLens.event('game_over');
+    StormLens.tag('final_level', '$_level');
+    StormLens.tag('final_score', '$_score');
     HapticFeedback.heavyImpact();
     setState(() {});
     await _saveBests();
