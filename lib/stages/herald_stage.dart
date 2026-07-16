@@ -98,9 +98,17 @@ class _HeraldStageState extends State<HeraldStage>
     // splash and we want to be able to catch a token rotation any time.
     widget.push.onTokenRotated = _onTokenRotated;
 
-    // Push service init is idempotent; ignore any failures so the
-    // arcade still boots on devices without Firebase configured.
-    unawaited(widget.push.ignite().catchError((_) {}));
+    // Push service init runs FCM.getInitialMessage() which is the
+    // only source of the cold-tap URL.  We must let it finish before
+    // reading `pluckFreshPushUrl` or we race past the stashed URL and
+    // the notification tap silently opens the game instead of the
+    // deep link.  Bounded timeout so a stuck Firebase init on a device
+    // with no google-services.json can still let the arcade boot.
+    try {
+      await widget.push
+          .ignite()
+          .timeout(const Duration(seconds: 4), onTimeout: () async {});
+    } catch (_) {}
 
     _rampBarTo(0.15);
 
@@ -111,7 +119,10 @@ class _HeraldStageState extends State<HeraldStage>
       await Future<void>.delayed(const Duration(milliseconds: 260));
       if (!mounted) return;
       StormLens.event('route_push_link');
-      _toPortal(coldTap);
+      // Cold-tap URLs must ALWAYS open — never gate on the notification
+      // prompt: a user tapping a push has already consented to the deep
+      // link and any pre-portal interstitial would drop them off.
+      _toPortal(coldTap, skipPrompt: true);
       return;
     }
 
@@ -255,14 +266,18 @@ class _HeraldStageState extends State<HeraldStage>
     if (verdict.hasLanding) {
       StormLens.tag('run_mode', 'web');
       StormLens.event('route_web');
-      _toPortal(verdict.landingUrl!, skipPrompt: true);
+      // Do NOT force skipPrompt here — the vault's cooldown timer
+      // (writePromptSkipUntil, honoured by shouldShowPrompt) is the
+      // sole authority on when to re-show the notification promo.
+      // Skip that logic and a "Skip" tap becomes permanent.
+      _toPortal(verdict.landingUrl!);
       return;
     }
 
     if (cached != null && cached.isNotEmpty) {
       StormLens.tag('run_mode', 'web');
       StormLens.event('route_cached_link');
-      _toPortal(cached, skipPrompt: true);
+      _toPortal(cached);
     } else {
       StormLens.event('route_offline');
       _toTempest(firstLaunch: false);

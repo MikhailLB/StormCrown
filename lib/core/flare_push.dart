@@ -78,7 +78,22 @@ class FlarePush {
 
   FirebaseMessaging? _fcm;
   String? _token;
-  bool _booted = false;
+
+  /// True once the local-notification plugin is initialised.  Local
+  /// notifications only need `Firebase.initializeApp()` for the FCM
+  /// side; the plugin itself does not, so we keep the two boot bits
+  /// separate.  If ignite() fails mid-way (usually: cold-launched with
+  /// no network so Firebase.initializeApp() times out) the local
+  /// plugin can still be primed and future retries only rewire the
+  /// FCM parts.
+  bool _localBooted = false;
+
+  /// Marks FCM as fully booted (initialise → token → subscribe →
+  /// initial-message drained).  A partial boot leaves this at false
+  /// so `retryIgniteIfNeeded()` can pick up where we bailed.
+  bool _fcmBooted = false;
+
+  Completer<void>? _inFlight;
 
   /// Called by PortalStage when the app is warm and it wants to react
   /// to a push tap live (load the URL into its current WebView).
@@ -90,35 +105,71 @@ class FlarePush {
 
   String? get token => _token;
 
+  /// True when the full FCM subscription chain is live.  When false,
+  /// callers (e.g. connectivity restore in `PortalStage`) should
+  /// invoke [retryIgniteIfNeeded] so an offline cold-boot doesn't
+  /// permanently kill notifications for the session.
+  bool get isFullyBooted => _fcmBooted;
+
   Future<void> ignite() async {
-    if (_booted) return;
+    // Reentrant guard: if a boot attempt is already in flight, await
+    // it instead of starting a second one.  Two parallel ignites lead
+    // to duplicate onMessage subscriptions and duplicate local
+    // notifications.
+    if (_inFlight != null) return _inFlight!.future;
+    if (_fcmBooted) return;
+
+    final completer = Completer<void>();
+    _inFlight = completer;
     try {
-      await Firebase.initializeApp();
-      _fcm = FirebaseMessaging.instance;
-      FirebaseMessaging.onBackgroundMessage(_backgroundIsolate);
-
-      await _bootLocalPlugin();
-
-      _token = await _fcm!.getToken();
-      _fcm!.onTokenRefresh.listen((next) {
-        _token = next;
-        onTokenRotated?.call(next);
-      });
-
-      FirebaseMessaging.onMessage.listen(_handleForeground);
-      FirebaseMessaging.onMessageOpenedApp.listen(_handleWarmResume);
-
-      final initial = await _fcm!.getInitialMessage();
-      if (initial != null) {
-        _handleColdStart(initial);
-      }
-
-      _booted = true;
+      await _localBoot();
+      await _fcmBoot();
     } catch (e) {
-      // Firebase not configured yet — silently degrade so the arcade
-      // still works for users on organic installs.
+      // Firebase not configured yet, or offline during cold boot —
+      // silently degrade so the arcade still works.  Callers can call
+      // [retryIgniteIfNeeded] to re-attempt once conditions improve.
       if (kDebugMode) debugPrint('[FlarePush] init skipped: $e');
+    } finally {
+      _inFlight = null;
+      completer.complete();
     }
+  }
+
+  /// Re-attempt boot when the app comes back online.  A no-op if the
+  /// SDK is already fully booted.  Safe to call from any lifecycle
+  /// event / connectivity listener.
+  Future<void> retryIgniteIfNeeded() async {
+    if (_fcmBooted) return;
+    await ignite();
+  }
+
+  Future<void> _localBoot() async {
+    if (_localBooted) return;
+    await _bootLocalPlugin();
+    _localBooted = true;
+  }
+
+  Future<void> _fcmBoot() async {
+    if (_fcmBooted) return;
+    await Firebase.initializeApp();
+    _fcm = FirebaseMessaging.instance;
+    FirebaseMessaging.onBackgroundMessage(_backgroundIsolate);
+
+    _token = await _fcm!.getToken();
+    _fcm!.onTokenRefresh.listen((next) {
+      _token = next;
+      onTokenRotated?.call(next);
+    });
+
+    FirebaseMessaging.onMessage.listen(_handleForeground);
+    FirebaseMessaging.onMessageOpenedApp.listen(_handleWarmResume);
+
+    final initial = await _fcm!.getInitialMessage();
+    if (initial != null) {
+      await _handleColdStart(initial);
+    }
+
+    _fcmBooted = true;
   }
 
   Future<void> _bootLocalPlugin() async {

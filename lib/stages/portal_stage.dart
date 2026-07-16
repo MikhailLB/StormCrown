@@ -62,6 +62,13 @@ class _PortalStageState extends State<PortalStage>
   Timer? _offlineDebounce;
 
   String? _mainFrameCurrent;
+
+  /// Last URL that produced a clean `onPageFinished` (no intervening
+  /// error).  Used as the resume URL when connectivity drops → tempest
+  /// → retry so the user lands back on the exact page they were on,
+  /// not the original landing.
+  String? _lastLoadedUrl;
+
   int _redirectStrikes = 0;
 
   /// True once the first successful main-frame `onPageFinished` fires
@@ -79,8 +86,29 @@ class _PortalStageState extends State<PortalStage>
   // forever if the user ever leaves the WebView.
   void Function(String url)? _priorFreshLink;
 
+  /// Enter a "chromeless but stable" system UI state:
+  ///   * status bar hidden (immersive-looking full-bleed WebView);
+  ///   * navigation bar always drawn (transparent) — critical on
+  ///     3-button navigation phones, where `immersiveSticky` would
+  ///     force-restore the tall nav bar the moment an input got focus,
+  ///     making the WebView layout jump.  Keeping the nav bar always
+  ///     present means its geometry never changes when the keyboard
+  ///     opens, so the WebView height stays constant.
   void _applyImmersive() {
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setEnabledSystemUIMode(
+      SystemUiMode.manual,
+      overlays: const [SystemUiOverlay.bottom],
+    );
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: Brightness.light,
+        systemNavigationBarContrastEnforced: false,
+        systemNavigationBarDividerColor: Colors.transparent,
+      ),
+    );
   }
 
   @override
@@ -131,6 +159,7 @@ class _PortalStageState extends State<PortalStage>
           // error page peeks out for ~300 ms before we push the
           // TempestStage on top.
           if (_errored) return;
+          _lastLoadedUrl = url;
           setState(() => _spinning = false);
           _redirectStrikes = 0;
           _installSafeAreaKill();
@@ -165,6 +194,12 @@ class _PortalStageState extends State<PortalStage>
       final offline = results.every((r) => r == ConnectivityResult.none);
       if (!offline) {
         _offlineDebounce?.cancel();
+        // Connectivity is back: FCM may have failed to boot during a
+        // no-network cold start (deep-link install with airplane mode
+        // on).  Retry the ignition so push subscriptions come alive
+        // in the same session — without this, notifications would
+        // stay dead until the next full app relaunch.
+        unawaited(widget.push.retryIgniteIfNeeded());
         return;
       }
       _offlineDebounce?.cancel();
@@ -309,12 +344,19 @@ class _PortalStageState extends State<PortalStage>
     if (_offlineRouted || !mounted) return;
     _offlineRouted = true;
 
-    final url = widget.landingUrl;
+    // Prefer the last URL the WebView actually finished loading, then
+    // the URL the main frame was navigating toward when we lost the
+    // connection, and finally the original landing URL as the ultimate
+    // fallback.  This keeps the user on the same page across
+    // disconnect → offline → reconnect instead of being kicked back
+    // to the entry point.
+    final resumeUrl =
+        _lastLoadedUrl ?? _mainFrameCurrent ?? widget.landingUrl;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => TempestStage(
           resumeBuilder: (_) => PortalStage(
-            landingUrl: url,
+            landingUrl: resumeUrl,
             vault: widget.vault,
             push: widget.push,
             sensor: widget.sensor,
@@ -639,8 +681,14 @@ class _PortalStageState extends State<PortalStage>
 
   @override
   Widget build(BuildContext context) {
-    final landscape =
-        MediaQuery.of(context).orientation == Orientation.landscape;
+    // viewPadding is the *raw* system-bar / notch inset — it does NOT
+    // shrink when the keyboard opens (unlike `padding`, which folds
+    // the IME inset in).  Using it as the WebView padding means the
+    // reserved area for status/nav bar and camera notch stays
+    // constant across keyboard state, so the WebView height never
+    // jumps.  This is the single mechanism that keeps 3-button
+    // navigation devices from jittering on input focus.
+    final viewPadding = MediaQuery.viewPaddingOf(context);
 
     return PopScope(
       canPop: false,
@@ -657,11 +705,7 @@ class _PortalStageState extends State<PortalStage>
           fit: StackFit.expand,
           children: [
             Padding(
-              padding: EdgeInsets.only(
-                top: landscape ? 0 : MediaQuery.of(context).viewPadding.top,
-                left: landscape ? MediaQuery.of(context).viewPadding.left : 0,
-                right: landscape ? MediaQuery.of(context).viewPadding.right : 0,
-              ),
+              padding: viewPadding,
               child: WebViewWidget(controller: _web),
             ),
             if (_spinning)

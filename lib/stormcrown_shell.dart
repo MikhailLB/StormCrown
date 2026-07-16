@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 
 import 'core/attribution_bridge.dart';
@@ -35,6 +38,8 @@ class StormCrownShell extends StatefulWidget {
 }
 
 class _StormCrownShellState extends State<StormCrownShell> {
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
+
   @override
   void initState() {
     super.initState();
@@ -42,6 +47,25 @@ class _StormCrownShellState extends State<StormCrownShell> {
     // mounted.  We stash the URL so the very next HeraldStage boot
     // picks it up via pluckFreshPushUrl().
     widget.push.onFreshLink ??= _shellSideFreshLink;
+
+    // Session-wide safety net: if the app was cold-launched offline
+    // (deep-link install with airplane mode on, or a onelink that
+    // pre-fetched with a flaky network) Firebase.initializeApp() may
+    // have thrown inside `push.ignite()` — subscriptions never went
+    // up, so notifications would stay dead until the process ends.
+    // Every time connectivity returns, we ask FlarePush to retry.
+    // The call is a no-op once FCM is fully booted.
+    _connSub = widget.sensor.statusStream.listen((results) {
+      final anyLive = results.any((r) => r != ConnectivityResult.none);
+      if (!anyLive) return;
+      unawaited(widget.push.retryIgniteIfNeeded());
+    });
+  }
+
+  @override
+  void dispose() {
+    _connSub?.cancel();
+    super.dispose();
   }
 
   void _shellSideFreshLink(String raw) {
